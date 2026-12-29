@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Micro-benchmarks of the legacy hot spots (and, from Phase 1 on, their replacements).
+    Runs in-process (the app's project graph needs Visual Studio MSBuild, which BenchmarkDotNet's
+    out-of-process toolchain cannot drive). Build with VS MSBuild, run the exe in Release:
+      ExtrusionUI.Benchmarks.exe [filter] *            (all)
+      ExtrusionUI.Benchmarks.exe [filter] *Splitter*   (one class; pass as dash-dash filter)
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
+    <!-- Same ZedGraph the app ships (Logic.Filament's package wins over the 5.1.5 HintPath dll). -->
+    <PackageReference Include="ZedGraph" Version="5.1.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ExtrusionUI.Perf.Common\ExtrusionUI.Perf.Common.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Logic.Ingest\ExtrusionUI.Logic.Ingest.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Infrastructure\ExtrusionUI.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Logic.FileOperations\ExtrusionUI.Logic.FileOperations.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Logic.SerialCommunications\ExtrusionUI.Logic.SerialCommunications.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.WindowForms.ZedGraphUserControl\ExtrusionUI.WindowForms.ZedGraphUserControl.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ExtrusionUI.PerfHarness\LegacyAdapters.cs" Link="LegacyAdapters.cs" />
+  </ItemGroup>
+
+</Project>

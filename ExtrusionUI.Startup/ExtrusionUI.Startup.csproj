@@ -2,7 +2,10 @@
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>1.6.0</Version>
+    <Product>ExtrusionUI</Product>
+    <Company>Fusion Filaments</Company>
     <UseWPF>true</UseWPF>
     <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
   </PropertyGroup>
@@ -25,6 +28,7 @@
     <PackageReference Include="Unity.Container" Version="5.11.11" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\ExtrusionUI.Logic.Configuration\ExtrusionUI.Logic.Configuration.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Logic.Filament\ExtrusionUI.Logic.Filament.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Logic.FileOperations\ExtrusionUI.Logic.FileOperations.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Logic.ModbusTCP\ExtrusionUI.Logic.ModbusTCP.csproj" />
@@ -37,5 +41,9 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="indicator_icon_8x8_icon.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shipped configuration defaults (lowest layer; the site file in %ProgramData%\ExtrusionUI overrides them). -->
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

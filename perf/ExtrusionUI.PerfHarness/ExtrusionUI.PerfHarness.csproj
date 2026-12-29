@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Headless end-to-end harness around the UNMODIFIED legacy pipeline
+    (SerialService + LineSplitter + FilamentService + ZedGraphUserControl + DiameterView logic).
+    Build with Visual Studio MSBuild (the app graph includes the old-style VirtualKeyboard project):
+      MSBuild perf\ExtrusionUI.PerfHarness\ExtrusionUI.PerfHarness.csproj -restore -p:Configuration=Release
+    GC settings intentionally left at the app's defaults (workstation, concurrent).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ExtrusionUI.Perf.Common\ExtrusionUI.Perf.Common.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Core\ExtrusionUI.Core.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Infrastructure\ExtrusionUI.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Logic.FileOperations\ExtrusionUI.Logic.FileOperations.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Logic.SerialCommunications\ExtrusionUI.Logic.SerialCommunications.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.Logic.Filament\ExtrusionUI.Logic.Filament.csproj" />
+    <ProjectReference Include="..\..\ExtrusionUI.WindowForms.ZedGraphUserControl\ExtrusionUI.WindowForms.ZedGraphUserControl.csproj" />
+  </ItemGroup>
+
+</Project>

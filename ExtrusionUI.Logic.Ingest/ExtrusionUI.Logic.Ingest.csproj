@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Real-time ingest pipeline: transport -> splitter -> parser -> SPSC ring -> consumer.
+    Deliberately has NO references to other app projects so it builds/tests with the dotnet CLI
+    and can be benchmarked in isolation. Hot-path code favors speed over readability: every
+    non-obvious trick must carry a comment saying why it is there.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ExtrusionUI.Logic.Ingest.Tests" />
+  </ItemGroup>
+
+</Project>

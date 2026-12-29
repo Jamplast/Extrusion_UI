@@ -19,6 +19,7 @@ namespace ExtrusionUI.Module.Display.ViewModels
         private readonly ISerialService _serialService;
         private readonly IUI_IntelligenceService _iui_IntelligenceService;
         private readonly IModbusTCPService _modbusTCPService;
+        private readonly ExtrusionUI.Logic.FileOperations.IFileService _fileService;
 
         public IFilamentService _filamentService { get; }
         public DelegateCommand ResetGraph { get; private set; }
@@ -207,8 +208,10 @@ namespace ExtrusionUI.Module.Display.ViewModels
             private set { settingsView = value; RaisePropertyChanged(); }
         }
 
-        public DiameterViewModel(IFilamentService filamentService, INavigationService navigationService, ISerialService serialService, IUI_IntelligenceService iui_IntelligenceService, IModbusTCPService modbusTCPService)
+        public DiameterViewModel(IFilamentService filamentService, INavigationService navigationService, ISerialService serialService, IUI_IntelligenceService iui_IntelligenceService, IModbusTCPService modbusTCPService,
+                                 ExtrusionUI.Logic.FileOperations.IFileService fileService)
         {
+            _fileService = fileService;
             _filamentService = filamentService;
             _navigationService = navigationService;
             _navigationService.RegionCleared += _navigationService_RegionCleared;
@@ -227,6 +230,65 @@ namespace ExtrusionUI.Module.Display.ViewModels
 
             StartCapture.RaiseCanExecuteChanged();
             _serialService.SerialBufferSizeChanged += _serialService_SerialBufferSizeChanged;
+
+            // Ingest health (2 Hz): one stats snapshot + one string per tick.
+            _ingestTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _ingestTimer.Tick += (_, _) => { try { UpdateIngestStatus(); } catch (Exception ex) { System.Diagnostics.Trace.WriteLine("ingest status: " + ex.Message); } };
+            _ingestTimer.Start();
+        }
+
+        private readonly System.Windows.Threading.DispatcherTimer _ingestTimer;
+        private readonly System.Diagnostics.Stopwatch _ingestClock = System.Diagnostics.Stopwatch.StartNew();
+        private long _lastIngestSamples, _lastIngestDropped;
+        private double _lastIngestSeconds;
+
+        private string _ingestStatusText = "";
+        public string IngestStatusText
+        {
+            get { return _ingestStatusText; }
+            set { SetProperty(ref _ingestStatusText, value); }
+        }
+
+        private void UpdateIngestStatus()
+        {
+            var stats = _serialService.GetIngestStats();
+            if (stats == null)
+            {
+                IngestStatusText = _serialService.IngestDescription;
+                return;
+            }
+            var s = stats.Value;
+            double now = _ingestClock.Elapsed.TotalSeconds;
+            double dt = Math.Max(0.001, now - _lastIngestSeconds);
+            double rate = (s.DiameterSamples - _lastIngestSamples) / dt;
+            double dropRate = (s.DroppedSamples - _lastIngestDropped) / dt;
+            _lastIngestSeconds = now;
+            _lastIngestSamples = s.DiameterSamples;
+            _lastIngestDropped = s.DroppedSamples;
+
+            IngestStatusText =
+                $"{(s.Connected ? "connected" : "DISCONNECTED")}  {rate:N0} samples/s\n" +
+                $"ring {s.RingDepthNow:N0}/{s.RingCapacity:N0}\n" +
+                $"dropped {s.DroppedSamples:N0} ({dropRate:N0}/s)\n" +
+                $"checksum err {s.ChecksumErrors:N0}  malformed {s.MalformedFrames:N0}\n" +
+                $"reconnects {s.Reconnects:N0}  handler exc {_serialService.HandlerExceptions:N0}\n" +
+                UiFrameLine(dt);
+        }
+
+        private long _uiTicks, _uiRt, _uiRtPrep, _uiRtPaint, _uiHist, _uiHistN;
+
+        /// <summary>"ui 20 fps  rt 0.4+6.1 ms (max 9)  hist 12 ms": tick rate, realtime prepare+paint avg, historical avg.</summary>
+        private string UiFrameLine(double dt)
+        {
+            double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            long t = Views.UiFrameStats.Ticks, rt = Views.UiFrameStats.RtFrames, hn = Views.UiFrameStats.HistFrames;
+            long dRt = Math.Max(1, rt - _uiRt), dHn = Math.Max(1, hn - _uiHistN);
+            string line = $"ui {(t - _uiTicks) / dt:N0} fps  rt {(Views.UiFrameStats.RtPrepare - _uiRtPrep) * ms / dRt:0.0}+{(Views.UiFrameStats.RtPaint - _uiRtPaint) * ms / dRt:0.0} ms" +
+                          $" (max {Views.UiFrameStats.RtMax * ms:0})  hist {(Views.UiFrameStats.Hist - _uiHist) * ms / dHn:0} ms";
+            _uiTicks = t; _uiRt = rt; _uiRtPrep = Views.UiFrameStats.RtPrepare; _uiRtPaint = Views.UiFrameStats.RtPaint;
+            _uiHist = Views.UiFrameStats.Hist; _uiHistN = hn;
+            Views.UiFrameStats.RtMax = 0;
+            return line;
         }
 
         private void _modbusTCPService_RunStatusChanged(object sender, EventArgs e)
@@ -234,13 +296,29 @@ namespace ExtrusionUI.Module.Display.ViewModels
             Application.Current.Dispatcher.BeginInvoke(new Action(() =>
             {
                 UInt16 runStatus = (UInt16)sender;
-                var bytes = BitConverter.GetBytes(runStatus);
 
-                if (bytes[0] >= 2 && bytes[0] <= 3 || bytes[0] > 9)
+                // Low byte 2..3 or >9 = running (canonical rule now lives in Jamplast.MachineLink).
+                // Raised only for a changed, confirmed value: a lost/restored PLC connection with the machine still
+                // running does not come here (the spool goes on). Handled in order on the UI thread, so a start that
+                // follows a stop always sees the finished stop and opens a new spool.
+                bool running = Jamplast.MachineLink.RunStatus.IsRunning(runStatus);
+                bool wasCapturing = _filamentService.CaptureStarted;
+                string spoolBefore = _filamentService.FilamentServiceVariables[StaticStrings.SPOOLNUMBER];
+                if (running)
                     StartCapture_Click();
                 else
                     StopCapture_Click();
+                LogPlc(running
+                    ? (wasCapturing ? "PLC running (status " + runStatus + "): capture already running, spool " + spoolBefore
+                                    : "capture started by PLC (status " + runStatus + "), spool " + _filamentService.FilamentServiceVariables[StaticStrings.SPOOLNUMBER])
+                    : (wasCapturing ? "capture stopped by PLC (status " + runStatus + "), spool " + spoolBefore
+                                    : "PLC stopped (status " + runStatus + "): no capture running"));
             }));
+        }
+
+        private void LogPlc(string message)
+        {
+            try { _fileService?.AppendLog(message); } catch { }
         }
 
         private void _serialService_SerialBufferSizeChanged(object sender, EventArgs e)
@@ -335,6 +413,7 @@ namespace ExtrusionUI.Module.Display.ViewModels
         private void ResetGraph_Click()
         {
             ZedGraphPlotModel.GetPlot("HistoricalModel").ZoomOutAll();
+            Views.ScottDiameterChart.RequestZoomOutAll();
         }
 
         private void StartCapture_Click()

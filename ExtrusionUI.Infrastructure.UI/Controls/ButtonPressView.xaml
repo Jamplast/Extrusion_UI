@@ -7,14 +7,14 @@
              xmlns:i="http://schemas.microsoft.com/xaml/behaviors" xmlns:ei="http://schemas.microsoft.com/xaml/behaviors"
              xmlns:b="clr-namespace:ExtrusionUI.Toolkits.Wpf;assembly=ExtrusionUI.Toolkits"
              mc:Ignorable="d" 
-             d:DesignHeight="60" d:DesignWidth="300" MinHeight="60" 
+             d:DesignHeight="64" d:DesignWidth="320" MinHeight="64" IsTabStop="False" 
             x:Name="inputControl"
             Text="{Binding Value}"
             FontSize="18"
             b:InputBindingsManager.UpdatePropertySourceWhenEnterPressed="TextBox.Text"
             HorizontalContentAlignment="Right" VerticalContentAlignment="Center"
             xmlns:VirtualKeyboard="clr-namespace:ExtrusionUI.VirtualKeyboard.Control;assembly=ExtrusionUI.VirtualKeyboard"
-            Style="{DynamicResource TextBoxStyle1}" Margin="3,0,5,5">
+            Style="{DynamicResource TextBoxStyle1}" Margin="0">
     <TextBox.InputBindings>
         <KeyBinding Command="{Binding EnterCommand}" Key="Return" CommandParameter="{Binding}" />
         <KeyBinding Command="{Binding EnterCommand}" Key="Enter" CommandParameter="{Binding}"/>
@@ -38,13 +38,33 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type TextBox}">
-                        <Grid Width="300" Margin="0,5,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1*"/>
-                            </Grid.ColumnDefinitions>
-                            <!--TextBlock Text="{Binding ParameterName}" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="10,0,0,0" TextWrapping="WrapWithOverflow" FontSize="18" /-->
-                            <Border x:Name="border" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}" SnapsToDevicePixels="True" Grid.Column="1">
-                                <Button Command="{Binding ButtonCommand}" Content="{Binding ParameterName}" CommandParameter="{Binding}"/>
+                        <Grid Margin="0,8,0,8">
+                            <!-- Outlined touch button (48 px) in the settings flyout style -->
+                            <Border x:Name="border" BorderBrush="Transparent" BorderThickness="0" Background="Transparent" SnapsToDevicePixels="True">
+                                <Button Command="{Binding ButtonCommand}" Content="{Binding ParameterName}" CommandParameter="{Binding}"
+                                        AutomationProperties.AutomationId="{Binding ParameterName, StringFormat={}Setting_{0}}"
+                                        ToolTip="{Binding HelpText}" Height="48" FontSize="15" Cursor="Hand">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="{x:Type Button}">
+                                            <Border x:Name="bd" CornerRadius="6" Background="#FFFAFAFA" BorderBrush="#FFBDBDBD" BorderThickness="1">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Path Data="M0,2 L0,13 L16,13 L16,4 L7,4 L5.5,2 Z" Stroke="#FF616161" StrokeThickness="1.4" Fill="Transparent"
+                                                          Width="17" Height="14" Stretch="None" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                    <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="#FF212121"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#FFF0F0F0"/>
+                                                    <Setter TargetName="bd" Property="BorderBrush" Value="#FF9E9E9E"/>
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#FFE0E0E0"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
                             </Border>
                         </Grid>
                         <ControlTemplate.Triggers>

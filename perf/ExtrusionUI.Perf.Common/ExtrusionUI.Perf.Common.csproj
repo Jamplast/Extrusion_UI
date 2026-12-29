@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Simulator types (DiameterGenerator, PacedFrameSource, FramePump, HighResTimer, SimInfo,
+         SimDeviceResponder) and the frame encoder live in the app library now. -->
+    <ProjectReference Include="..\..\ExtrusionUI.Logic.Ingest\ExtrusionUI.Logic.Ingest.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -21,6 +21,9 @@ namespace ExtrusionUI.Core
         public static readonly string FILAMENTLOWERLIMIT = "FilamentLowerLimit";
         public static readonly string OUTOFSPECHIGHLIMIT = "OutOfSpecHighLimit";
         public static readonly string OUTOFSPECLOWLIMIT = "OutOfSpecLowLimit";
+        public static readonly string OVALITYLIMIT = "OvalityLimit";
+        public static readonly string OVALITY = "Ovality";
+        public static readonly string SHOWOVALITYTRACE = "ShowOvalityTrace";   // "True"/"False": ovality trace on both charts
         public static readonly string TRAVERSEHOMEOFFSET = "TraverseHomeOffset";
         public static readonly string SPOOLWIDTH = "SpoolWidth";
         public static readonly string DURATION = "Duration";

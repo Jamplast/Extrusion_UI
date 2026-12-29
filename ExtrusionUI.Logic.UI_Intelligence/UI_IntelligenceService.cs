@@ -61,6 +61,19 @@ namespace ExtrusionUI.Logic.UI_Intelligence
 
             }
 
+            // Stored strings get the same normalised form the fields show (e.g. ".05" -> "0.050"); one save if any changed.
+            bool normalised = false;
+            foreach (ViewModelBase vmb in Settings.Where(x => x.IsXmLParameter && x.DisplayFormat != null && x.Value is string))
+            {
+                if (_filamentService.FilamentServiceVariables.TryGetValue(vmb.XmlParameterName, out string stored) && stored != (string)vmb.Value)
+                {
+                    _filamentService.FilamentServiceVariables[vmb.XmlParameterName] = (string)vmb.Value;
+                    normalised = true;
+                }
+            }
+            if (normalised)
+                _filamentService.SaveXmlData();
+
             //_serialService.SendSerialData(new SerialCommand() { Command = "GetFullUpdate", DeviceID = "100" });
 
             foreach (ViewModelBase item in Settings.Where(x => x.IsSerialCommand))
@@ -179,6 +192,10 @@ namespace ExtrusionUI.Logic.UI_Intelligence
         {
             ViewModelBase objectItem = (ViewModelBase)sender;
 
+            // Device-reported status (e.g. Traverse Motion Status): display only, never saved or sent back as a Set.
+            if (objectItem is StatusItemViewModel)
+                return;
+
             //TO DO needs refactor, not the right place for this
             string itemValue = objectItem.Value.ToString();
 
@@ -217,7 +234,18 @@ namespace ExtrusionUI.Logic.UI_Intelligence
 
             if (objectItem.ButtonType == Infrastructure.UI.ButtonTypes.OpenFolderType)
             {
-                System.Diagnostics.Process.Start(objectItem.ButtonPathLocation);
+                // .NET 8: Process.Start(path) defaults to UseShellExecute=false and tries to run the folder as an exe
+                // (Win32Exception "Access is denied" -> crash). Open it through the shell; never let it take the app down.
+                try
+                {
+                    string path = objectItem.ButtonPathLocation;
+                    if (!string.IsNullOrEmpty(path) && !System.IO.Directory.Exists(path)) System.IO.Directory.CreateDirectory(path);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = path, UseShellExecute = true, Verb = "open" });
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("Open folder failed: " + ex.Message);
+                }
             }
 
 

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using ZedGraph;
 using ExtrusionUI.Infrastructure;
+using ExtrusionUI.Infrastructure.Capture;
 
 namespace ExtrusionUI.WindowForms.ZedGraphUserControl
 {
@@ -77,6 +78,100 @@ namespace ExtrusionUI.WindowForms.ZedGraphUserControl
 
         public bool IsHistorical { get; set; }
 
+        // ============================ capture-store mode (default; --legacy-plot uses AddDataPointX/Y) ============================
+        // No per-sample work here: samples go to a shared CaptureStore on the serial consumer thread, and each
+        // frame (UI thread) decimates only what is visible into ~2 points per pixel column.
+        /// <summary>Real-time window width, as legacy (5 s).</summary>
+        public static readonly TimeSpan RealtimeWindow = TimeSpan.FromSeconds(5);
+
+        private CaptureStore _capture;
+        private readonly DecimatedPointList[] _framePoints = { new DecimatedPointList(), new DecimatedPointList() };
+        private LineItem[] _captureCurves;
+
+        public CaptureStore AttachedCapture => _capture;
+
+        /// <summary>Shows <paramref name="store"/> in this plot (UI thread). Null detaches.</summary>
+        public void AttachCapture(CaptureStore store)
+        {
+            GraphPane pane = this.zedGraphControl1.GraphPane;
+            if (_captureCurves != null)
+            {
+                foreach (LineItem c in _captureCurves) pane.CurveList.Remove(c);
+                _captureCurves = null;
+            }
+            pane.CurveList.Remove(X_diameterCurve);
+            pane.CurveList.Remove(Y_diameterCurve);
+            _framePoints[0].Clear();
+            _framePoints[1].Clear();
+
+            _capture = store;
+            if (store == null) return;
+
+            _captureCurves = new[]
+            {
+                pane.AddCurve("X Diameter", _framePoints[0], System.Drawing.Color.FromArgb(0, 153, 255), SymbolType.None),
+                pane.AddCurve("Y Diameter", _framePoints[1], System.Drawing.Color.FromArgb(0, 255, 153), SymbolType.None),
+            };
+        }
+
+        /// <summary>
+        /// Fills the curves for the next draw from the capture store (UI thread, call before AxisChange/Refresh).
+        /// Real-time: last 5 s. Historical: current X range (auto-extends to now unless zoomed).
+        /// Cost is O(visible samples) for real-time (~20K at 4 kHz) and O(pixels) for historical, whatever the capture length.
+        /// </summary>
+        public void PrepareFrame()
+        {
+            CaptureStore store = _capture;
+            GraphPane pane = this.zedGraphControl1.GraphPane;
+            if (store == null || pane == null) return;
+
+            double lower = ParseOrNaN(lowerLimitDiameter), upper = ParseOrNaN(upperLimitDiameter);
+            if (!double.IsNaN(lower) && !double.IsNaN(upper))
+            {
+                // Same fixed Y range legacy applied per sample.
+                double yMin = lower - 0.025, yMax = upper + 0.025;
+                if (pane.YAxis.Scale.Min != yMin) pane.YAxis.Scale.Min = yMin;
+                if (pane.YAxis.Scale.Max != yMax) pane.YAxis.Scale.Max = yMax;
+            }
+
+            int pixels = Math.Max(1, (int)pane.Chart.Rect.Width);
+            if (pixels <= 1) pixels = Math.Max(1, this.Width);
+            double now = new XDate(DateTime.Now);
+
+            double lo, hi;
+            if (IsHistorical)
+            {
+                if (!IsZoomed) pane.XAxis.Scale.Max = now + 100.0 / 86_400_000.0;
+                lo = pane.XAxis.Scale.Min;
+                hi = pane.XAxis.Scale.Max;
+                for (int a = 0; a < CaptureStore.Axes; a++)
+                {
+                    DecimatedPointList dst = _framePoints[a];
+                    int n = store.Envelope(a).Decimate(lo, hi, Math.Min(pixels, dst.Capacity / 2 - 2), dst.XBuffer, dst.YBuffer);
+                    dst.SetCount(n);
+                }
+            }
+            else
+            {
+                lo = now - RealtimeWindow.TotalDays;
+                hi = now + 2.0 / 86_400_000.0;
+                pane.XAxis.Scale.Min = lo;
+                pane.XAxis.Scale.Max = hi;
+                for (int a = 0; a < CaptureStore.Axes; a++)
+                {
+                    DecimatedPointList dst = _framePoints[a];
+                    int n = store.Realtime(a).Decimate(lo, hi, Math.Min(pixels, dst.Capacity / 2 - 2), dst.XBuffer, dst.YBuffer);
+                    dst.SetCount(n);
+                }
+            }
+
+            ReZoomLineObjs();
+        }
+
+        private static double ParseOrNaN(string s) =>
+            double.TryParse(s, out double v) ? v : double.NaN;
+        // ===========================================================================================================================
+
         System.Diagnostics.Stopwatch stopwatch = new System.Diagnostics.Stopwatch();
 
         public ZedGraphUserControl()
@@ -105,6 +200,10 @@ namespace ExtrusionUI.WindowForms.ZedGraphUserControl
 
                 if (filtered_Y_Diameter != null)
                     filtered_Y_Diameter.SetBounds(sender.GraphPane.XAxis.Scale.Min, sender.GraphPane.XAxis.Scale.Max, (int)sender.GraphPane.Rect.Width);
+
+                // Capture mode: re-decimate the envelope for the new range (O(pixels)).
+                if (_capture != null)
+                    PrepareFrame();
 
                 ReZoomLineObjs();
 
@@ -423,8 +522,10 @@ namespace ExtrusionUI.WindowForms.ZedGraphUserControl
         public void ZoomOutAll()
         {
             this.zedGraphControl1.ZoomOutAll(this.zedGraphControl1.GraphPane);
-            this.zedGraphControl1.Refresh();
             IsZoomed = false;
+            if (_capture != null)
+                PrepareFrame();
+            this.zedGraphControl1.Refresh();
         }
 
         public HashSet<DataListXY> GetDataPoints()

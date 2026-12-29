@@ -10,14 +10,11 @@
     <FileVersion>1.0.0.0</FileVersion>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
-    <PackageReference Include="System.Data.DataSetExtensions" Version="4.5.0" />
-    <PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.0" />
+    <!-- Shared machine link from the Jamplast GitHub Packages feed (see nuget.config). -->
+    <PackageReference Include="Jamplast.MachineLink" Version="1.2.0" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Bcl.Build" Version="1.0.21" />
-    <PackageReference Include="Nito.AsyncEx" Version="5.1.2" />
-    <PackageReference Include="NModbus" Version="3.0.81" />
-    <PackageReference Include="Serilog" Version="2.5.0" />
+    <!-- MachineLink options come from the layered site configuration (appsettings.json). -->
+    <ProjectReference Include="..\ExtrusionUI.Logic.Configuration\ExtrusionUI.Logic.Configuration.csproj" />
   </ItemGroup>
 </Project>

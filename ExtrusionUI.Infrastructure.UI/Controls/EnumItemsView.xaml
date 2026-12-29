@@ -10,7 +10,7 @@
              mc:Ignorable="d" 
              d:DesignHeight="60" 
              d:DesignWidth="300"
-             FontSize="18" 
+             FontSize="16" 
              VerticalContentAlignment="Center" 
              HorizontalContentAlignment="Right" 
              TextOptions.TextHintingMode="Fixed" Style="{DynamicResource ComboBoxStyle1}"
@@ -125,8 +125,10 @@
         </ControlTemplate>
         <Style x:Key="ComboBoxStyle1" TargetType="{x:Type ComboBox}">
             <Setter Property="FocusVisualStyle" Value="{StaticResource ComboBoxFocusVisual}"/>
-            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/>
-            <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"/>
+            <Setter Property="Foreground" Value="#FF212121"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#FFBDBDBD"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Margin" Value="0,0,0,0"/>
             <Setter Property="Padding" Value="2,1"/>
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
@@ -138,16 +140,16 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type ComboBox}">
-                        <Grid Width="300" Height="60" >
+                        <Grid Height="56" Background="Transparent">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="3*"/>
-                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="144"/>
 
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding ParameterName}" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="10,0,0,0" TextWrapping="WrapWithOverflow" FontSize="18" x:Name="parameterNameTextBox" Foreground="Black"/>
-                            <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}" SnapsToDevicePixels="true" Grid.Column="1" >
+                            <TextBlock Text="{Binding ParameterName}" HorizontalAlignment="Left" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="15" x:Name="parameterNameTextBox" Foreground="#FF212121" Margin="0,0,8,0"/>
+                            <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}" SnapsToDevicePixels="true" Grid.Column="1" Height="40" CornerRadius="4" >
                                 <Grid>
-                                    <Themes:ClassicBorderDecorator x:Name="Border" BorderBrush="{x:Static Themes:ClassicBorderDecorator.ClassicBorderBrush}" BorderThickness="2" BorderStyle="Sunken" Background="{TemplateBinding Background}">
+                                    <Themes:ClassicBorderDecorator x:Name="Border" BorderBrush="{x:Static Themes:ClassicBorderDecorator.ClassicBorderBrush}" BorderThickness="0" BorderStyle="None" Background="{TemplateBinding Background}">
                                         <Popup x:Name="PART_Popup" AllowsTransparency="true" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="{DynamicResource {x:Static SystemParameters.ComboBoxPopupAnimationKey}}" Placement="Bottom">
                                             <Themes:SystemDropShadowChrome x:Name="Shdw" Color="Transparent" MaxHeight="{TemplateBinding MaxDropDownHeight}" MinWidth="{Binding ActualWidth, ElementName=Border}">
                                                 <Border x:Name="DropDownBorder" BorderBrush="{DynamicResource {x:Static SystemColors.WindowFrameBrushKey}}" BorderThickness="1" Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}">

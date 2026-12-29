@@ -32,6 +32,8 @@ namespace ExtrusionUI.Module.Display
             containerRegistry.RegisterForNavigation<DiameterView>();
             containerRegistry.RegisterForNavigation<SerialPortSelectionView>();
             containerRegistry.RegisterForNavigation<SettingsView>();
+            containerRegistry.RegisterForNavigation<ConfigView>();
+            containerRegistry.RegisterSingleton<IConfigAccessGate, OpenConfigAccessGate>();
             containerRegistry.RegisterForNavigation<AutoDetectSerialPort>();
         }
     }

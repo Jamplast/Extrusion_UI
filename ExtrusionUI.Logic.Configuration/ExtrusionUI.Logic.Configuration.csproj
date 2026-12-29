@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AssemblyTitle>ExtrusionUI.Logic.Configuration</AssemblyTitle>
+    <Product>ExtrusionUI.Logic.Configuration</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Layered site configuration: shipped appsettings.json < %ProgramData%\ExtrusionUI\appsettings.json < command line. -->
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="8.0.2" />
+    <PackageReference Include="Jamplast.MachineLink" Version="1.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ExtrusionUI.Infrastructure\ExtrusionUI.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ExtrusionUI.Logic.Configuration.Tests" />
+  </ItemGroup>
+</Project>

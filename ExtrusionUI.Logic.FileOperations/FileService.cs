@@ -4,8 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Xml.Linq;
 
 namespace ExtrusionUI.Logic.FileOperations
 {
@@ -24,6 +22,14 @@ namespace ExtrusionUI.Logic.FileOperations
 
             CheckEnvironment();
         }
+
+        /// <summary>Test seam: same behaviour as the default constructor, caller-chosen folder.</summary>
+        internal FileService(string environmentDirectory)
+        {
+            EnvironmentDirectory = environmentDirectory;
+            CheckEnvironment();
+        }
+
         public string ReadFile(string filename)
         {
             string contents = string.Empty;
@@ -58,44 +64,12 @@ namespace ExtrusionUI.Logic.FileOperations
             }
         }
 
+        // Only makes sure the folder exists. persistence.xml is loaded, validated and recovered in one place,
+        // XmlService -> PersistenceFile.Load (crash-safe; never shows UI or shuts the app down).
         private void CheckEnvironment()
         {
             if (!Directory.Exists(EnvironmentDirectory))
                 Directory.CreateDirectory(EnvironmentDirectory);
-
-            if (!File.Exists(EnvironmentDirectory + @"\persistence.xml"))
-                File.Create(EnvironmentDirectory + @"\persistence.xml").Close();
-            
-
-            try
-            {
-                XDocument xdoc = XDocument.Load(EnvironmentDirectory + @"\persistence.xml");
-                var version = (string)xdoc.Declaration.Version;
-            }
-            catch (Exception oe)
-            {
-                if (oe.Message.ToLower().Contains("root element is missing."))
-                {
-                    var doc = new XDocument(new XDeclaration("1.0", "", ""), new XElement("persistenceData"));
-                    doc.Element("persistenceData").Add(new XElement("filamentData"));
-                    XElement settings = doc.Element("persistenceData").Element("filamentData");
-                    settings.Add(new XElement("previousBatchNumber", "0"));
-                    settings.Add(new XElement("materialDescription", ""));
-                    settings.Add(new XElement("filamentNominalDiameter", "1.75"));
-                    settings.Add(new XElement("upperLimit", "1.80"));
-                    settings.Add(new XElement("lowerLimit", "1.70"));
-                    settings.Add(new XElement("spoolNumber", "0"));
-                    settings.Add(new XElement("batchNumber", "0"));
-                    settings.Add(new XElement("outOfSpecHighLimit", "0.00"));
-                    settings.Add(new XElement("outOfSpecLowLimit", "0.00"));
-                    doc.Save(EnvironmentDirectory + @"\persistence.xml");
-                }
-                else
-                {
-                    MessageBox.Show(oe.Message);
-                    Application.Current.Shutdown();
-                }
-            }
         }
     }
 }

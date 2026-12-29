@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Compressed soak for the Phase 2 capture store: pushes N simulated hours of 4 kHz x 2 axes through
+    CaptureStore as fast as possible (simulated clock), while a reader thread renders the realtime and
+    historical views like the UI does. Reports memory, render cost and CSV export time.
+      dotnet run -c Release (project perf\ExtrusionUI.CaptureSoak) then: -hours 24 -dir D:\soak
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ExtrusionUI.Infrastructure\ExtrusionUI.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

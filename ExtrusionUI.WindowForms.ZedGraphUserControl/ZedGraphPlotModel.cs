@@ -23,6 +23,14 @@ namespace ExtrusionUI.WindowForms.ZedGraphUserControl
             return null;
         }
 
+        /// <summary>Shows one capture in every plot (UI thread).</summary>
+        public static void AttachCapture(ExtrusionUI.Infrastructure.Capture.CaptureStore store)
+        {
+            if (plotModelDict == null) return;
+            foreach (var plot in plotModelDict.Values)
+                plot.AttachCapture(store);
+        }
+
         public static void CreatePlots(string upperLimit, string nominalDiameter, string lowerLimit)
         {
             if (plotModelDict != null)

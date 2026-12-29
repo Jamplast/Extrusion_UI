@@ -34,9 +34,10 @@ namespace ExtrusionUI.Logic.UI_Intelligence
         private EnumItemsViewModel TraverseStartPosition;
         private LargeDataInputViewModel MotherboardRestartReason;
         private ButtonPressViewModel OpenSpoolerFolder;
-        private DataInputViewModel TraverseMotionStatus;
+        private StatusItemViewModel TraverseMotionStatus;
         private DataInputViewModel OutOfSpecHighLimit;
         private DataInputViewModel OutOfSpecLowLimit;
+        private DataInputViewModel OvalityLimit;
         IFileService _fileService;
 
 
@@ -54,6 +55,7 @@ namespace ExtrusionUI.Logic.UI_Intelligence
             LowerLimit = new DataInputViewModel();
             OutOfSpecHighLimit = new DataInputViewModel();
             OutOfSpecLowLimit = new DataInputViewModel();
+            OvalityLimit = new DataInputViewModel();
             SpoolNumber = new DataInputViewModel();
             SpoolerRpm = new DataInputViewModel();
             TraverseHomeOffset = new DataInputViewModel();
@@ -67,7 +69,7 @@ namespace ExtrusionUI.Logic.UI_Intelligence
             TraverseStartPosition = new EnumItemsViewModel();
             MotherboardRestartReason = new LargeDataInputViewModel();
             OpenSpoolerFolder = new ButtonPressViewModel();
-            TraverseMotionStatus = new DataInputViewModel();
+            TraverseMotionStatus = new StatusItemViewModel();
 
             //Description.ParameterName = "Description";
             //Description.IsXmLParameter = true;
@@ -119,6 +121,15 @@ namespace ExtrusionUI.Logic.UI_Intelligence
             OutOfSpecLowLimit.ParameterType = "Production";
             OutOfSpecLowLimit.Value = "0.00";
             OutOfSpecLowLimit.IsSerialCommand = false;
+
+            // |X-Y| at/over this rejects the spool; empty (or 0) = disabled.
+            OvalityLimit.ParameterName = "Ovality Limit";
+            OvalityLimit.IsXmLParameter = true;
+            OvalityLimit.XmlParameterName = StaticStrings.OVALITYLIMIT;
+            OvalityLimit.Unit = "mm";
+            OvalityLimit.ParameterType = "Production";
+            OvalityLimit.Value = "";
+            OvalityLimit.IsSerialCommand = false;
 
             SpoolNumber.ParameterName = "Spool Number";
             SpoolNumber.IsXmLParameter = true;
@@ -257,28 +268,38 @@ namespace ExtrusionUI.Logic.UI_Intelligence
             TraverseMotionStatus.ParameterType = StaticStrings.TRAVERSE;
 
 
+            ApplyPresentation();
+
             //settings.Add(Description);
             settings.Add(FilamentDiameter);
             settings.Add(UpperLimit);
             settings.Add(LowerLimit);
             settings.Add(OutOfSpecHighLimit);
             settings.Add(OutOfSpecLowLimit);
+            settings.Add(OvalityLimit);
 
             settings.Add(SpoolNumber);
-            settings.Add(TraverseHomeOffset);
-            settings.Add(TraverseSpoolWidth);
-            settings.Add(TraverseLeadWidth);
             //settings.Add(SpoolerRpm);
-            settings.Add(TraverseSpeed);
-            settings.Add(TraverseLeadSpeed);
             //settings.Add(TraverseRunMode);
             //settings.Add(SpecificGravity);
             settings.Add(SpoolWeightLimit);
-            settings.Add(TraverseStartPosition);
             //settings.Add(MotherboardRestartReason);
             settings.Add(OpenSpoolerFolder);
-            settings.Add(TraverseMotionStatus);
-           
+
+            // Traverse items (Settings "Traverse" tab): the traverse on this machine cannot be set from this software, so
+            // they are only built with --traverse-settings. Not built = no tab and no Get/Set serial commands for them
+            // (UI_IntelligenceService only sends for items in this collection).
+            if (FeatureSwitches.TraverseSettings)
+            {
+                settings.Add(TraverseHomeOffset);
+                settings.Add(TraverseSpoolWidth);
+                settings.Add(TraverseLeadWidth);
+                settings.Add(TraverseSpeed);
+                settings.Add(TraverseLeadSpeed);
+                settings.Add(TraverseStartPosition);
+                settings.Add(TraverseMotionStatus);
+            }
+
 
             foreach (ViewModelBase item in settings)
             {
@@ -292,6 +313,79 @@ namespace ExtrusionUI.Logic.UI_Intelligence
                 }
 
             }
+        }
+
+        /// <summary>
+        /// Sections, helper text and input validation for the settings flyout and keypad. Presentation only: the
+        /// save/send path (UI_IntelligenceService.ItemChange_Handler) is unchanged; invalid input simply never reaches Value.
+        /// </summary>
+        private void ApplyPresentation()
+        {
+            const string diameter = "Diameter limits", reject = "Reject limits", spool = "Spool", traverse = "Traverse";
+
+            FilamentDiameter.Section = diameter;
+            FilamentDiameter.SectionHelp = "Target diameter and the tolerance band. Readings outside Upper/Lower show orange.";
+            FilamentDiameter.HelpText = "Nominal (target) filament diameter. Sent to the gauge.";
+            FilamentDiameter.Validator = SettingValidators.Number(allowEmpty: false, mustBePositive: true);
+            FilamentDiameter.ValidationHint = () => "Greater than 0";
+
+            UpperLimit.Section = diameter;
+            UpperLimit.HelpText = "Upper tolerance limit. Above this the reading shows orange. Sent to the gauge.";
+            UpperLimit.Validator = SettingValidators.Above(LowerLimit, allowEmpty: false);
+            UpperLimit.ValidationHint = SettingValidators.AboveHint(LowerLimit, "mm", allowEmpty: false);
+
+            LowerLimit.Section = diameter;
+            LowerLimit.HelpText = "Lower tolerance limit. Below this the reading shows orange. Sent to the gauge.";
+            LowerLimit.Validator = SettingValidators.Below(UpperLimit, allowEmpty: false);
+            LowerLimit.ValidationHint = SettingValidators.BelowHint(UpperLimit, "mm", allowEmpty: false);
+
+            OutOfSpecHighLimit.Section = reject;
+            OutOfSpecHighLimit.SectionHelp = "Beyond these the spool is rejected (red). Between them and Upper/Lower shows orange. Leave empty to reject at Upper/Lower.";
+            OutOfSpecHighLimit.HelpText = "Reject above this diameter. Must be greater than the Upper Limit; empty = use the Upper Limit.";
+            OutOfSpecHighLimit.Validator = SettingValidators.Above(UpperLimit, allowEmpty: true);
+            OutOfSpecHighLimit.ValidationHint = SettingValidators.AboveHint(UpperLimit, "mm", allowEmpty: true);
+
+            OutOfSpecLowLimit.Section = reject;
+            OutOfSpecLowLimit.HelpText = "Reject below this diameter. Must be less than the Lower Limit; empty = use the Lower Limit.";
+            OutOfSpecLowLimit.Validator = SettingValidators.Below(LowerLimit, allowEmpty: true);
+            OutOfSpecLowLimit.ValidationHint = SettingValidators.BelowHint(LowerLimit, "mm", allowEmpty: true);
+
+            OvalityLimit.Section = reject;
+            OvalityLimit.HelpText = "Reject when |X - Y| reaches this value. Empty = ovality check off.";
+            OvalityLimit.Validator = SettingValidators.Number(allowEmpty: true, mustBePositive: true);
+            OvalityLimit.ValidationHint = () => "Greater than 0 (empty = off)";
+
+            SpoolNumber.Section = spool;
+            SpoolNumber.SectionHelp = "The spool number increases by one after each capture.";
+            SpoolNumber.HelpText = "Number used for the next spool's data file.";
+            SpoolNumber.Validator = SettingValidators.WholeNumber();
+            SpoolNumber.ValidationHint = () => "Whole number";
+
+            SpoolWeightLimit.Section = spool;
+            SpoolWeightLimit.HelpText = "Target spool weight. Empty = not used.";
+            SpoolWeightLimit.Validator = SettingValidators.Number(allowEmpty: true);
+            SpoolWeightLimit.ValidationHint = () => "0 or more (empty = off)";
+
+            OpenSpoolerFolder.Section = spool;
+            OpenSpoolerFolder.HelpText = "Open the folder with the saved spool data files.";
+
+            foreach (DataInputViewModel t in new[] { TraverseHomeOffset, TraverseSpoolWidth, TraverseLeadWidth, TraverseSpeed, TraverseLeadSpeed })
+            {
+                t.Section = traverse;
+                t.Validator = SettingValidators.Number(allowEmpty: false, allowNegative: t == TraverseHomeOffset);
+                t.ValidationHint = t == TraverseHomeOffset ? (Func<string>)(() => "Any number") : () => "0 or more";
+            }
+            TraverseHomeOffset.AllowNegative = true;
+            TraverseHomeOffset.SectionHelp = "Sent to the spooler controller when changed.";
+            TraverseStartPosition.Section = traverse;
+            TraverseMotionStatus.Section = traverse;       // device status: shown read-only, never saved or sent
+
+            // Stored/displayed number formats (the Value setter normalises load, keypad, physical entry and device replies).
+            // Diameter limits: at least 2 decimals (1.80); extra digits up to the gauge resolution are kept, never rounded away.
+            foreach (ViewModelBase d in new ViewModelBase[] { FilamentDiameter, UpperLimit, LowerLimit, OutOfSpecHighLimit, OutOfSpecLowLimit })
+                d.DisplayFormat = "0.00##";
+            OvalityLimit.DisplayFormat = "0.000#";        // 0.050 (ovality is shown with 3 decimals everywhere else)
+            SpoolWeightLimit.DisplayFormat = "0.##";      // whole grams (1000); decimals only if entered
         }
     }
 }

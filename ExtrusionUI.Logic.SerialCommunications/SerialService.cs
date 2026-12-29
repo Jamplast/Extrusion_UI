@@ -13,6 +13,10 @@ using System.Threading.Tasks;
 using System.Timers;
 using ExtrusionUI.Logic.FileOperations;
 using ExtrusionUI.Logic.Helpers;
+using ExtrusionUI.Logic.Ingest;
+using ExtrusionUI.Logic.Ingest.Engine;
+using ExtrusionUI.Logic.Ingest.Framing;
+using ExtrusionUI.Logic.Ingest.Transport;
 
 namespace ExtrusionUI.Logic.SerialCommunications
 {
@@ -22,6 +26,7 @@ namespace ExtrusionUI.Logic.SerialCommunications
 
         public event EventHandler X_DiameterChanged;
         public event EventHandler Y_DiameterChanged;
+        public event DiameterSamplesHandler DiameterSamples;
 
         public event EventHandler SpoolerDataChanged;
         public event EventHandler TraverseDataChanged;
@@ -62,6 +67,209 @@ namespace ExtrusionUI.Logic.SerialCommunications
 
         public bool IsSimulationModeActive { get; set; }
 
+        // ======================= ingest engine read path (default; --legacy-ingest reverts) =======================
+        // Replaces OnDataReceived/LineSplitter/reflection dispatch: one IngestEngine per connected device id.
+        // Reader thread splits+parses on arrival with no allocation; events below are raised on the engine's
+        // consumer thread, so slow subscribers can no longer stall the port. The transport is a real COM port,
+        // or TCP to the external simulator - the app never generates data itself.
+        private readonly ConcurrentDictionary<string, IngestEngine> _engines = new ConcurrentDictionary<string, IngestEngine>();
+        private Dictionary<string, Action<string[]>> _commandHandlers;
+        private long _handlerExceptions;
+
+        public string IngestDescription => IngestSettings.Describe();
+
+        public IngestStats? GetIngestStats()
+        {
+            foreach (var e in _engines.Values)
+                return e.GetStats();
+            return null;
+        }
+
+        /// <summary>Exceptions thrown by X/Y/command subscribers on the engine path (swallowed per frame, like legacy).</summary>
+        public long HandlerExceptions => Interlocked.Read(ref _handlerExceptions);
+
+        private bool UseIngestEngine(string portName) =>
+            !IsSimulationModeActive && (!IngestSettings.UseLegacyIngest || portName == IngestSettings.TcpPortName);
+
+        private IByteSource CreateByteSource(string portName) =>
+            portName == IngestSettings.TcpPortName
+                ? new TcpByteSource(IngestSettings.TcpHost, IngestSettings.TcpPort)
+                : new SerialByteSource(portName);
+
+        private void ConnectWithIngestEngine(string portName, int deviceId)
+        {
+            string id = deviceId.ToString();
+            IByteSource source = CreateByteSource(portName);
+            var consumer = new EngineConsumer(this);
+            var engine = new IngestEngine(source, consumer, new IngestOptions
+            {
+                RingCapacity = IngestSettings.RingCapacity,
+                Name = "ingest-" + id,
+                Log = msg => _fileService.AppendLog(DateTime.Now.ToLongTimeString() + " ingest[" + id + "] " + msg),
+            });
+            consumer.Engine = engine;
+
+            if (_engines.TryRemove(id, out IngestEngine old))
+                old.Stop();
+            _engines[id] = engine;
+            _fileService.AppendLog(DateTime.Now.ToLongTimeString() + " ingest[" + id + "] start " + source.Name + " (" + IngestSettings.Describe() + ")");
+            engine.Start();
+        }
+
+        /// <summary>
+        /// Device probe over a non-COM transport (TCP): same GetHardwareID exchange as the COM probe,
+        /// answered by whatever is on the other end.
+        /// </summary>
+        private SerialCommand ProbeHardwareId(string portName, int timeoutMs = 2000)
+        {
+            var result = new SerialCommand();
+            using IByteSource source = CreateByteSource(portName);
+            try
+            {
+                source.Open();
+                byte[] probe = FrameEncoder.Build("100", "GetHardwareID", "");
+                source.Write(probe, 0, probe.Length);
+
+                var sink = new ProbeSink();
+                var splitter = new FrameSplitter(64 * 1024, 1024);
+                var sw = Stopwatch.StartNew();
+                // Read() blocks; a timer closes the source to unblock it at the deadline.
+                using var deadline = new System.Threading.Timer(_ => source.Close(), null, timeoutMs, Timeout.Infinite);
+                while (sink.Id == null && sw.ElapsedMilliseconds < timeoutMs)
+                {
+                    int n = source.Read(splitter.Buffer, splitter.WriteOffset, splitter.FreeBytes);
+                    if (n <= 0) break;
+                    splitter.Commit(n, Stopwatch.GetTimestamp(), ref sink);
+                }
+                if (sink.Id != null)
+                {
+                    result.Command = "HardwareID";
+                    result.DeviceID = sink.Id;
+                    result.Value = sink.Value;
+                }
+            }
+            catch (Exception ex)
+            {
+                _fileService.AppendLog(DateTime.Now.ToLongTimeString() + " probe " + portName + " failed: " + ex.Message);
+            }
+            finally
+            {
+                source.Close();
+            }
+            return result;
+        }
+
+        private struct ProbeSink : IFrameSink
+        {
+            public string Id, Value;
+            public void OnDiameter(byte axis, int raw, long arrivalQpc) { }
+            public void OnCommand(ReadOnlySpan<byte> deviceId, ReadOnlySpan<byte> command, ReadOnlySpan<byte> value, long arrivalQpc)
+            {
+                if (Id == null && command.SequenceEqual("HardwareID"u8))
+                {
+                    Id = Encoding.ASCII.GetString(deviceId);
+                    Value = Encoding.ASCII.GetString(value);
+                }
+            }
+            public void OnChecksumError(ReadOnlySpan<byte> line) { }
+            public void OnMalformed(ReadOnlySpan<byte> line) { }
+        }
+
+        /// <summary>Raises the legacy events per sample on the consumer thread (sender = "N3" string, as d1/d2 did).</summary>
+        private sealed class EngineConsumer : IIngestConsumer
+        {
+            private readonly SerialService _s;
+            public IngestEngine Engine;
+
+            public EngineConsumer(SerialService s) { _s = s; }
+
+            private long _lastStatsQpc;
+
+            public void OnDiameterBatch(ReadOnlySpan<DiameterSample> samples)
+            {
+                DiameterSamplesHandler batch = _s.DiameterSamples;
+                if (batch != null)
+                {
+                    // Typed path: no per-sample strings or delegate calls.
+                    try { batch(samples); }
+                    catch (Exception ex)
+                    {
+                        if (Interlocked.Increment(ref _s._handlerExceptions) % 1000 == 1)
+                            _s._fileService.AppendLog(DateTime.Now.ToLongTimeString() + " diameter batch handler exception: " + ex.GetType().Name + ": " + ex.Message);
+                    }
+                }
+                else for (int i = 0; i < samples.Length; i++)
+                {
+                    // Legacy contract kept so FilamentService, plots and views run unchanged;
+                    // Phase 2/3 replace this with typed samples.
+                    string text = (samples[i].Raw / 10000.0).ToString("N3");
+                    try
+                    {
+                        if (samples[i].Axis == 0) _s.X_DiameterChanged?.Invoke(text, null);
+                        else _s.Y_DiameterChanged?.Invoke(text, null);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (Interlocked.Increment(ref _s._handlerExceptions) % 1000 == 1)
+                            _s._fileService.AppendLog(DateTime.Now.ToLongTimeString() + " diameter handler exception: " + ex.GetType().Name + ": " + ex.Message);
+                    }
+                }
+
+                // Debug panel / DiameterView throttle read SerialBufferSize as "bytes waiting";
+                // ~17 bytes per queued frame keeps the legacy >= 1000 threshold meaningful.
+                IngestEngine engine = Engine;
+                long now = Stopwatch.GetTimestamp();
+                if (engine != null && now - _lastStatsQpc >= Stopwatch.Frequency / 100)
+                {
+                    _lastStatsQpc = now;
+                    IngestStats st = engine.GetStats();
+                    _s.SerialBufferSize = st.RingDepthNow * 17 + st.SplitterPendingBytesNow;
+                }
+            }
+
+            public void OnCommand(in DeviceCommand command) => _s.DispatchCommand(command);
+        }
+
+        private void DispatchCommand(in DeviceCommand c)
+        {
+            if (c.DeviceId == "100") return; // SimInfo / internal frames
+            // Same string[] shape legacy handlers index into: { id, cmd, value, checksum, "" }.
+            // Legacy processSerialCommand rewrote "nan" to "-1.00"; keep that.
+            string value = c.Value == "nan" ? "-1.00" : c.Value;
+            string[] split = { c.DeviceId, c.Command, value, "", "" };
+            try
+            {
+                if (CommandHandlers.TryGetValue(c.Command, out Action<string[]> handler))
+                    handler(split);
+                else
+                    processSerialCommand(split);
+            }
+            catch (Exception ex)
+            {
+                if (Interlocked.Increment(ref _handlerExceptions) % 1000 == 1)
+                    _fileService.AppendLog(DateTime.Now.ToLongTimeString() + " command handler exception (" + c.Command + "): " + ex.Message);
+            }
+        }
+
+        /// <summary>public void X(string[]) handlers, bound once (legacy did GetMethod + Invoke per frame).</summary>
+        private Dictionary<string, Action<string[]>> CommandHandlers
+        {
+            get
+            {
+                if (_commandHandlers != null) return _commandHandlers;
+                var map = new Dictionary<string, Action<string[]>>(StringComparer.Ordinal);
+                foreach (MethodInfo m in GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                {
+                    ParameterInfo[] p = m.GetParameters();
+                    if (m.ReturnType != typeof(void) || p.Length != 1 || p[0].ParameterType != typeof(string[])) continue;
+                    if (m.Name == nameof(d1) || m.Name == nameof(d2) || m.Name == nameof(diameter)) continue;
+                    map[m.Name] = (Action<string[]>)m.CreateDelegate(typeof(Action<string[]>), this);
+                }
+                return _commandHandlers = map;
+            }
+        }
+        // ===========================================================================================================
+
         //public bool PortDataIsSet { get; private set; }
 
         public void BindHandlers()
@@ -75,6 +283,12 @@ namespace ExtrusionUI.Logic.SerialCommunications
 
         public void ConnectToSerialPort(string portName, int deviceId)
         {
+            if (UseIngestEngine(portName))
+            {
+                ConnectWithIngestEngine(portName, deviceId);
+                return;
+            }
+
             if (!IsSimulationModeActive)
             {
                 //PortName = portName;
@@ -128,6 +342,9 @@ namespace ExtrusionUI.Logic.SerialCommunications
 
         public async Task<SerialCommand> CheckIfDeviceExists(string portName, string[] deviceTypes)
         {
+            if (portName == IngestSettings.TcpPortName)
+                return await Task.Run(() => ProbeHardwareId(portName)).ConfigureAwait(false);
+
             serialPort = SetPort(portName);
             serialPort.Open();
 
@@ -377,6 +594,16 @@ namespace ExtrusionUI.Logic.SerialCommunications
 
         public void SendSerialData(SerialCommand command)
         {
+            if (command != null && command.DeviceID != null && _engines.TryGetValue(command.DeviceID, out IngestEngine engine))
+            {
+                if (string.IsNullOrEmpty(command.Command)) return; // legacy AssembleCommand would have sent "ERROR"
+                byte[] frame = FrameEncoder.Build(command.DeviceID, command.Command, command.Value ?? string.Empty);
+                _fileService.AppendLog(DateTime.Now.ToLongTimeString() + ":" + DateTime.Now.Millisecond.ToString() + " Serial out-> " + Encoding.ASCII.GetString(frame).TrimEnd());
+                if (!engine.Send(frame))
+                    _fileService.AppendLog(DateTime.Now.ToLongTimeString() + " send dropped (engine stopped): " + command.Command);
+                return;
+            }
+
             SerialQueueClass.Enqueue(command);
             //serialQueue.Enqueue(command);
             //Interlocked.Increment(ref CCqueueCount);
@@ -498,6 +725,17 @@ namespace ExtrusionUI.Logic.SerialCommunications
         public List<SerialPortClass> GetSerialPortList()
         {
             List<SerialPortClass> ListOfSerialPortClass = new List<SerialPortClass>();
+
+            if (IngestSettings.UsesTcp)
+            {
+                // TCP source only: skip the real COM ports (auto-detect probes each one).
+                ListOfSerialPortClass.Add(new SerialPortClass
+                {
+                    SerialPort_FriendlyName = $"Simulator (tcp {IngestSettings.TcpHost}:{IngestSettings.TcpPort})",
+                    SerialPort_PortName = IngestSettings.TcpPortName,
+                });
+                return ListOfSerialPortClass;
+            }
 
             ManagementObjectCollection managementObjectCollection = null;
             ManagementObjectSearcher managementObjectSearcher = new ManagementObjectSearcher("root\\cimv2",

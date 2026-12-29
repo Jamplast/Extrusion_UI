@@ -65,10 +65,13 @@ namespace ExtrusionUI.Module.Display.Views
 
         private void OnRendering(object sender, EventArgs e)
         {
-            if (FilamentService.FilamentServiceVariables.ContainsKey(VariableName))
+            // Every rendered frame: must never throw (no service bound yet, unknown key, null value).
+            var vars = FilamentService?.FilamentServiceVariables;
+            string name = VariableName;
+            if (vars == null || name == null || AssociatedObject == null) return;
+            if (vars.TryGetValue(name, out string TextValue))
             {
-                var TextValue = FilamentService.FilamentServiceVariables[VariableName];
-                TextValue = TextValue == string.Empty ? "" : TextValue + $" {Unit}";
+                TextValue = string.IsNullOrEmpty(TextValue) ? "" : TextValue + $" {Unit}";
                 AssociatedObject.Text = TextValue;
             }
         }

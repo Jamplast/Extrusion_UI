@@ -25,6 +25,8 @@
       <Version>1.1.77</Version>
     </PackageReference>
     <PackageReference Include="Prism.Unity" Version="8.1.97" />
+    <PackageReference Include="ScottPlot.WinForms" Version="5.1.59" />
+    <PackageReference Include="ScottPlot.WPF" Version="5.1.59" />
     <PackageReference Include="SharpVectors.Reloaded">
       <Version>1.8.4</Version>
     </PackageReference>
@@ -39,6 +41,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ExtrusionUI.Core\ExtrusionUI.Core.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Infrastructure.UI\ExtrusionUI.Infrastructure.UI.csproj" />
+    <ProjectReference Include="..\ExtrusionUI.Logic.Configuration\ExtrusionUI.Logic.Configuration.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Logic.Filament\ExtrusionUI.Logic.Filament.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Logic.FileOperations\ExtrusionUI.Logic.FileOperations.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Logic.Helpers\ExtrusionUI.Logic.Helpers.csproj" />

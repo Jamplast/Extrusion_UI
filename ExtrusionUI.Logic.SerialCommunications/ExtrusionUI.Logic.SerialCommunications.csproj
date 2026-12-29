@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ExtrusionUI.Logic.FileOperations\ExtrusionUI.Logic.FileOperations.csproj" />
     <ProjectReference Include="..\ExtrusionUI.Logic.Helpers\ExtrusionUI.Logic.Helpers.csproj" />
+    <ProjectReference Include="..\ExtrusionUI.Logic.Ingest\ExtrusionUI.Logic.Ingest.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />

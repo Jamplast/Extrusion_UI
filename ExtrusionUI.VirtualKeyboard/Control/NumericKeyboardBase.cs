@@ -17,7 +17,69 @@ namespace ExtrusionUI.VirtualKeyboard.Control
         private static readonly double MinimumWidth = 180.0;
         private static readonly double MinimumHeight = 200.0;
 
+        // True while Commit raises the synthetic Enter on the target (so the class handlers let it through and the
+        // KeyDown handler knows whether to move to the next field).
+        private static bool _raisingSyntheticEnter;
+        private static bool _syntheticMoveNext;
+
         #endregion Private data
+
+        #region Construction
+
+        static NumericKeyboardBase()
+        {
+            // Class handlers run before any instance handler (e.g. InputBindingsManager's Enter handler), so while the
+            // keypad is open, physical keys go to the keypad buffer instead of editing the TextBox.
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.TextBox), UIElement.PreviewKeyDownEvent,
+                new KeyEventHandler(OnClassPreviewKeyDown));
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.TextBox), UIElement.PreviewTextInputEvent,
+                new TextCompositionEventHandler(OnClassPreviewTextInput));
+        }
+
+        #endregion Construction
+
+        #region Keypad content Attached Properties
+
+        /// <summary>Field name shown at the top of the keypad.</summary>
+        public static readonly DependencyProperty TitleProperty =
+            DependencyProperty.RegisterAttached("Title", typeof(string), typeof(NumericKeyboardBase), new FrameworkPropertyMetadata(null));
+        public static string GetTitle(DependencyObject element) { return (string)element.GetValue(TitleProperty); }
+        public static void SetTitle(DependencyObject element, string value) { element.SetValue(TitleProperty, value); }
+
+        /// <summary>Unit shown next to the typed value.</summary>
+        public static readonly DependencyProperty UnitProperty =
+            DependencyProperty.RegisterAttached("Unit", typeof(string), typeof(NumericKeyboardBase), new FrameworkPropertyMetadata(null));
+        public static string GetUnit(DependencyObject element) { return (string)element.GetValue(UnitProperty); }
+        public static void SetUnit(DependencyObject element, string value) { element.SetValue(UnitProperty, value); }
+
+        /// <summary>Shows the +/- key.</summary>
+        public static readonly DependencyProperty AllowNegativeProperty =
+            DependencyProperty.RegisterAttached("AllowNegative", typeof(bool), typeof(NumericKeyboardBase), new FrameworkPropertyMetadata(false));
+        public static bool GetAllowNegative(DependencyObject element) { return (bool)element.GetValue(AllowNegativeProperty); }
+        public static void SetAllowNegative(DependencyObject element, bool value) { element.SetValue(AllowNegativeProperty, value); }
+
+        /// <summary>Validates the typed text before it is committed: null = valid, otherwise the message shown in the keypad.</summary>
+        public static readonly DependencyProperty ValidatorProperty =
+            DependencyProperty.RegisterAttached("Validator", typeof(Func<string, string>), typeof(NumericKeyboardBase), new FrameworkPropertyMetadata(null));
+        public static Func<string, string> GetValidator(DependencyObject element) { return (Func<string, string>)element.GetValue(ValidatorProperty); }
+        public static void SetValidator(DependencyObject element, Func<string, string> value) { element.SetValue(ValidatorProperty, value); }
+
+        /// <summary>Allowed-range text shown under the value (evaluated each time the keypad opens).</summary>
+        public static readonly DependencyProperty HintProperty =
+            DependencyProperty.RegisterAttached("Hint", typeof(Func<string>), typeof(NumericKeyboardBase), new FrameworkPropertyMetadata(null));
+        public static Func<string> GetHint(DependencyObject element) { return (Func<string>)element.GetValue(HintProperty); }
+        public static void SetHint(DependencyObject element, Func<string> value) { element.SetValue(HintProperty, value); }
+
+        /// <summary>
+        /// Address entry (PLC host): the "." key may be used more than once (always "."; dotted IPs), up to 64 characters,
+        /// and physical letters/"-" are accepted too (host names). Off by default: numeric fields are unchanged.
+        /// </summary>
+        public static readonly DependencyProperty IsAddressProperty =
+            DependencyProperty.RegisterAttached("IsAddress", typeof(bool), typeof(NumericKeyboardBase), new FrameworkPropertyMetadata(false));
+        public static bool GetIsAddress(DependencyObject element) { return (bool)element.GetValue(IsAddressProperty); }
+        public static void SetIsAddress(DependencyObject element, bool value) { element.SetValue(IsAddressProperty, value); }
+
+        #endregion Keypad content Attached Properties
 
         #region Public Attached Properties
 
@@ -527,8 +589,132 @@ namespace ExtrusionUI.VirtualKeyboard.Control
                         NumericKeyboardBase.SetState(frameworkElement, _numericKeyboard.State);
                         _numericKeyboard.HideKeyboard();
                     }
+
+                    // Enter commits (InputBindingsManager / keypad) and moves on to the next field, unless the value
+                    // was rejected or the keypad's touch OK asked to stay.
+                    bool moveNext = _raisingSyntheticEnter ? _syntheticMoveNext : true;
+                    if (moveNext && !System.Windows.Controls.Validation.GetHasError(frameworkElement))
+                        MoveToNext(frameworkElement);
                 }
             }
+        }
+
+        private static void MoveToNext(FrameworkElement element)
+        {
+            element.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (element.IsKeyboardFocusWithin)
+                    element.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+            }), System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        /// <summary>Routes physical keys to the open keypad (digits/decimal/minus arrive as text input).</summary>
+        private static void OnClassPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            NumericKeyboard kb = KeypadFor(sender);
+            if (kb == null) return;
+
+            switch (e.Key)
+            {
+                case Key.Enter:
+                    kb.Accept(true);
+                    e.Handled = true;
+                    break;
+                case Key.Escape:
+                    kb.Cancel();
+                    e.Handled = true;
+                    break;
+                case Key.Back:
+                    kb.Press("BACK");
+                    e.Handled = true;
+                    break;
+                case Key.Delete:
+                    kb.Press("CLEAR");
+                    e.Handled = true;
+                    break;
+                case Key.Space:
+                    e.Handled = true;
+                    break;
+                case Key.V:
+                case Key.X:
+                case Key.Z:
+                case Key.Y:
+                    if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) e.Handled = true;   // no clipboard edits behind the keypad
+                    break;
+            }
+        }
+
+        private static void OnClassPreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            NumericKeyboard kb = KeypadFor(sender);
+            if (kb == null || string.IsNullOrEmpty(e.Text)) return;
+
+            foreach (char c in e.Text)
+            {
+                if (kb.IsAddress && c != '.' && c != ',') kb.Press(c.ToString());   // letters, digits, '-' (host names)
+                else if (c >= '0' && c <= '9') kb.Press(c.ToString());
+                else if (c == '.' || c == ',') kb.Press("DOT");
+                else if (c == '-') kb.Press("NEG");
+            }
+            e.Handled = true;
+        }
+
+        /// <summary>The keypad when it is open for <paramref name="sender"/>, else null.</summary>
+        private static NumericKeyboard KeypadFor(object sender)
+        {
+            if (_raisingSyntheticEnter) return null;
+            NumericKeyboard kb = _numericKeyboard;
+            if (kb == null || !kb.IsOpen || !ReferenceEquals(kb.Target, sender)) return null;
+            return kb;
+        }
+
+        /// <summary>
+        /// Called by the keypad's OK with an already validated value: writes it into the TextBox and commits it through
+        /// the TextBox's own Enter path (InputBindingsManager.UpdateSource, the item's EnterCommand KeyBinding and the
+        /// binding's validation rule), exactly as a typed value + Enter did before.
+        /// </summary>
+        internal static void Commit(FrameworkElement element, string text, bool moveNext)
+        {
+            if (_numericKeyboard != null) _numericKeyboard.HideKeyboard();
+
+            System.Windows.Controls.TextBox tb = element as System.Windows.Controls.TextBox;
+            if (tb == null) return;
+
+            tb.Text = text;
+            tb.CaretIndex = tb.Text.Length;
+
+            PresentationSource source = PresentationSource.FromVisual(tb);
+            if (source == null)
+            {
+                System.Windows.Data.BindingExpression be = System.Windows.Data.BindingOperations.GetBindingExpression(tb, System.Windows.Controls.TextBox.TextProperty);
+                if (be != null) be.UpdateSource();
+                return;
+            }
+
+            _raisingSyntheticEnter = true;
+            _syntheticMoveNext = moveNext;
+            try
+            {
+                KeyEventArgs preview = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                tb.RaiseEvent(preview);
+                if (!preview.Handled)
+                {
+                    KeyEventArgs down = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent };
+                    tb.RaiseEvent(down);
+                }
+            }
+            finally
+            {
+                _raisingSyntheticEnter = false;
+                _syntheticMoveNext = false;
+            }
+        }
+
+        /// <summary>OK/Enter without any typing: just close (and move on for a physical Enter).</summary>
+        internal static void CloseWithoutChange(FrameworkElement element, bool moveNext)
+        {
+            if (_numericKeyboard != null) _numericKeyboard.HideKeyboard();
+            if (moveNext) MoveToNext(element);
         }
 
 
@@ -558,6 +744,7 @@ namespace ExtrusionUI.VirtualKeyboard.Control
                     _numericKeyboard.State = NumericKeyboardBase.GetState(frameworkElement);
                     _numericKeyboard.Height = NumericKeyboardBase.GetHeight(frameworkElement);
                     _numericKeyboard.Width = NumericKeyboardBase.GetWidth(frameworkElement);
+                    _numericKeyboard.Prepare(frameworkElement);
 
                     if (NumericKeyboardBase.GetState(frameworkElement) == NumericKeyboardState.Normal)
                         NumericKeyboardBase._numericKeyboard.IsOpen = true;
@@ -605,6 +792,8 @@ namespace ExtrusionUI.VirtualKeyboard.Control
             {
                 if (NumericKeyboardBase._numericKeyboard != null)
                 {
+                    if (!NumericKeyboardBase._numericKeyboard.IsOpen)
+                        NumericKeyboardBase._numericKeyboard.Prepare(frameworkElement);   // fresh buffer / current value on reopen
                     NumericKeyboardBase._numericKeyboard.State = NumericKeyboardState.Normal;
                     NumericKeyboardBase._numericKeyboard.IsOpen = true;
 
